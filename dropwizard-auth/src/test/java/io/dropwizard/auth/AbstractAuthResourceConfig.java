@@ -17,6 +17,7 @@ public abstract class AbstractAuthResourceConfig extends DropwizardResourceConfi
         register(getAuthDynamicFeature(getAuthFilter()));
         register(getAuthBinder());
         register(RolesAllowedDynamicFeature.class);
+        register(ClassLevelDenyAllResource.class);
     }
 
     /**

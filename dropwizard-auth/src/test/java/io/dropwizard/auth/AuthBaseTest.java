@@ -157,6 +157,56 @@ public abstract class AuthBaseTest<T extends DropwizardResourceConfig> extends J
     }
 
     @Test
+    void classLevelDenyAllWithoutAnnotationAndNoAuth401() {
+        Invocation.Builder request = target("/class-denied/no-annotation").request();
+        assertThatExceptionOfType(WebApplicationException.class)
+            .isThrownBy(() -> request.get(String.class))
+            .satisfies(e -> assertThat(e.getResponse().getStatus()).isEqualTo(401));
+    }
+
+    @Test
+    void classLevelDenyAllWithoutAnnotationAndAuth403() {
+        Invocation.Builder request = target("/class-denied/no-annotation").request()
+            .header(HttpHeaders.AUTHORIZATION, getPrefix() + " " + getGoodGuyValidToken());
+        assertThatExceptionOfType(WebApplicationException.class)
+            .isThrownBy(() -> request.get(String.class))
+            .satisfies(e -> assertThat(e.getResponse().getStatus()).isEqualTo(403));
+    }
+
+    @Test
+    void classLevelDenyAllWithAuthParameterAndNoAuth401() {
+        Invocation.Builder request = target("/class-denied/auth-parameter").request();
+        assertThatExceptionOfType(WebApplicationException.class)
+            .isThrownBy(() -> request.get(String.class))
+            .satisfies(e -> assertThat(e.getResponse().getStatus()).isEqualTo(401));
+    }
+
+    @Test
+    void classLevelDenyAllWithAuthParameterAndAuth403() {
+        Invocation.Builder request = target("/class-denied/auth-parameter").request()
+            .header(HttpHeaders.AUTHORIZATION, getPrefix() + " " + getGoodGuyValidToken());
+        assertThatExceptionOfType(WebApplicationException.class)
+            .isThrownBy(() -> request.get(String.class))
+            .satisfies(e -> assertThat(e.getResponse().getStatus()).isEqualTo(403));
+    }
+
+    @Test
+    void methodPermitAllOverridesClassLevelDenyAll() {
+        assertThat(target("/class-denied/permit-all").request()
+            .header(HttpHeaders.AUTHORIZATION, getPrefix() + " " + getOrdinaryGuyValidToken())
+            .get(String.class))
+            .isEqualTo("reached");
+    }
+
+    @Test
+    void methodRolesAllowedOverridesClassLevelDenyAll() {
+        assertThat(target("/class-denied/admin").request()
+            .header(HttpHeaders.AUTHORIZATION, getPrefix() + " " + getGoodGuyValidToken())
+            .get(String.class))
+            .isEqualTo("reached");
+    }
+
+    @Test
     void transformsCredentialsToPrincipals() {
         assertThat(target("/test/admin").request()
             .header(HttpHeaders.AUTHORIZATION, getPrefix() + " " + getGoodGuyValidToken())

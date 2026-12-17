@@ -3,6 +3,10 @@ package io.dropwizard.auth;
 import jakarta.annotation.security.DenyAll;
 import jakarta.annotation.security.PermitAll;
 import jakarta.annotation.security.RolesAllowed;
+import jakarta.annotation.Priority;
+import jakarta.ws.rs.ForbiddenException;
+import jakarta.ws.rs.Priorities;
+import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ContainerRequestFilter;
 import jakarta.ws.rs.container.DynamicFeature;
 import jakarta.ws.rs.container.ResourceInfo;
@@ -54,6 +58,16 @@ public class AuthDynamicFeature implements Feature, DynamicFeature {
         final Annotation[][] parameterAnnotations = am.getParameterAnnotations();
         final Class<?>[] parameterTypes = am.getParameterTypes();
 
+        // A class-level @DenyAll applies to every method that does not carry
+        // its own security annotation. Jersey's RolesAllowedDynamicFeature
+        // only reads @DenyAll from methods, so register a filter that denies
+        // the request after authentication has run: anonymous callers get a
+        // 401 from the auth filter, authenticated callers get a 403 here.
+        final boolean denyAllOnClass = resourceInfo.getResourceClass().getAnnotation(DenyAll.class) != null;
+        final boolean securityAnnotationOnMethod = am.isAnnotationPresent(RolesAllowed.class) ||
+            am.isAnnotationPresent(DenyAll.class) || am.isAnnotationPresent(PermitAll.class);
+        final boolean deniedByClassAnnotation = denyAllOnClass && !securityAnnotationOnMethod;
+
         // First, check for any @Auth annotations on the method.
         for (int i = 0; i < parameterAnnotations.length; i++) {
             if (containsAuthAnnotation(parameterAnnotations[i])) {
@@ -63,19 +77,30 @@ public class AuthDynamicFeature implements Feature, DynamicFeature {
                 } else {
                     registerAuthFilter(context);
                 }
+                if (deniedByClassAnnotation) {
+                    context.register(new DenyAllFilter());
+                }
                 return;
             }
         }
 
         // Second, check for any authorization annotations on the class or method.
-        // Note that @DenyAll shouldn't be attached to classes.
         final boolean annotationOnClass = (resourceInfo.getResourceClass().getAnnotation(RolesAllowed.class) != null) ||
-            (resourceInfo.getResourceClass().getAnnotation(PermitAll.class) != null);
-        final boolean annotationOnMethod = am.isAnnotationPresent(RolesAllowed.class) || am.isAnnotationPresent(DenyAll.class) ||
-            am.isAnnotationPresent(PermitAll.class);
+            (resourceInfo.getResourceClass().getAnnotation(PermitAll.class) != null) || denyAllOnClass;
 
-        if (annotationOnClass || annotationOnMethod) {
+        if (annotationOnClass || securityAnnotationOnMethod) {
             registerAuthFilter(context);
+        }
+        if (deniedByClassAnnotation) {
+            context.register(new DenyAllFilter());
+        }
+    }
+
+    @Priority(Priorities.AUTHORIZATION)
+    private static class DenyAllFilter implements ContainerRequestFilter {
+        @Override
+        public void filter(ContainerRequestContext requestContext) {
+            throw new ForbiddenException();
         }
     }
 
